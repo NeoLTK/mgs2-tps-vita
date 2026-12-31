@@ -22,6 +22,7 @@ static const struct {
     { "follow", &settings.follow, 0, 1, "1: the view comes back behind him as he moves, 0: only the right stick turns it" },
     { "distance", &settings.distance, 0, 8000, "0: the view's own (near 2400, far 3300), else in millimetres" },
     { "swell", &settings.swell, 0, 1, "1: on the tanker, the view rises and falls with the sea, as the game's cameras do" },
+    { "fps60", &settings.fps60, 0, 1, "1: every area runs at up to 60 frames a second when the console keeps up, 0: only those the game allows" },
     { "blade_triangle", &settings.blade, 0, 1, "1: with the blade, the right stick slashes while Triangle is held, and turns the view otherwise" },
     { "log", &settings.log, 0, 1, "1: writes " FOLDER "/log.txt" },
 };

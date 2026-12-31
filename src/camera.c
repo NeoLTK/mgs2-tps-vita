@@ -32,7 +32,8 @@
 #define BLEND_EYES  18      // out of the player's eyes, as the game's own
 #define BLEND_BACK  32      // to the stage's camera, when it was already due
 
-SETTINGS settings = { .view = 2, .height = 1, .speed = 2, .follow = 1, .double_tap = 1, .blade = 1, .log = 1, .swell = 1 };
+SETTINGS settings = { .view = 2, .height = 1, .speed = 2, .follow = 1, .double_tap = 1, .blade = 1, .log = 1, .swell = 1,
+                      .fps60 = 1 };
 
 static struct {
     int   on;          // the view is the one shown

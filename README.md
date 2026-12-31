@@ -13,7 +13,6 @@ A third-person camera for **Metal Gear Solid 2** in the *Metal Gear Solid HD Col
 
 `PCSE00020`, version 1.00 (US). On any other version the plugin does nothing.
 
-The game itself runs some areas, such as the Tanker's outside decks, at 30 frames a second; the plugin does not change that.
 
 ## Installation
 
@@ -49,10 +48,19 @@ The game itself runs some areas, such as the Tanker's outside decks, at 30 frame
 | `follow` | 1 comes back behind him, 0 only the right stick turns the camera | 1 |
 | `distance` | 0 the view's own (near 2400, far 3300), else in millimetres | 0 |
 | `swell` | 1 on the Tanker, the view rises and falls with the sea, as the game's cameras do; 0 it does not | 1 |
+| `fps60` | 1 every area may run at 60 frames a second, 0 only those the game allows; see below | 1 |
 | `blade_triangle` | 1 the right stick slashes only with Triangle held, 0 always | 1 |
 | `log` | 1 writes `ux0:data/mgs2tps/log.txt` | 1 |
 
-With `view` and `double_tap` both at 0, the plugin leaves the game alone.
+With `view`, `double_tap` and `fps60` all at 0, the plugin leaves the game alone.
+
+## Frame rate
+
+The game draws at up to 60 frames a second only in the areas of a list of its own, most of them indoors. It holds the others, such as the Tanker's outside decks, at 30, whatever the resolution. The plugin lifts that limit: the game then chooses between 60 and 30 there by its load, as it does indoors. The cutscenes and the menus stay as they are.
+
+**For a good experience, overclock the console with a plugin of your choice, such as PSVshell.** Outdoors the graphics chip is what holds the game back: 222 MHz is the figure to set for it. This plugin changes no clock itself.
+
+Tested so far on the Tanker with Snake, at 960x544 (VitaGrafix) with the processor at 500 MHz: outdoors, 57 to 60 frames a second with the graphics chip at 222 MHz; at 111 MHz, 40 to 60, and 30 in the heaviest views. Not tested yet at the game's original resolution, nor in the areas played as Raiden.
 
 ## Building
 

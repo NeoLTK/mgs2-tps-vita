@@ -12,6 +12,7 @@ typedef struct {
     int blade;      // 1 the right stick slashes only with Triangle held, 0 as in the game (it turns the camera too)
     int log;
     int swell;      // 1 rises and falls with the sea, as the game's cameras do
+    int fps60;      // 1 every area may run at 60 frames a second, 0 only those the game lists
 } SETTINGS;
 extern SETTINGS settings;
 void SettingsRead(void);
@@ -21,6 +22,9 @@ void SettingsKeepView(void);
 void TpsBefore(void* cameras);        // before the game shows its cameras
 void TpsAfter(void* cameras);         // and after
 int  TpsStickR(void* work, int used); // whether the blade gets the right stick
+
+// rate.c
+void Rate(const void* cameras); // each step of the game
 
 // os.c
 int  DoubleTap(void);  // since the last call
