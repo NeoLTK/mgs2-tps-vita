@@ -1,0 +1,74 @@
+# mgs2-tps-vita
+
+A third-person camera for **Metal Gear Solid 2** in the *Metal Gear Solid HD Collection* on PS Vita. It is a taiHEN plugin; the game's files are not modified.
+
+- The camera stays behind Snake or Raiden, follows his path and comes back behind him as he moves.
+- The right stick turns and tilts it. The left stick moves him relative to it.
+- It stays in front of the walls and keeps him in the picture in narrow places.
+- First person, the views around corners and the cutscenes are the game's own. First person starts where the camera looks, and the camera comes back where the player looked.
+
+## Supported version
+
+`PCSE00020`, version 1.00 (US). On any other version the plugin does nothing.
+
+## Installation
+
+1. Copy `mgs2tps.suprx` to `ur0:tai/`.
+2. Add these two lines to `ur0:tai/config.txt`:
+
+   ```
+   *PCSE00020
+   ur0:tai/mgs2tps.suprx
+   ```
+
+3. Reload taiHEN's config from the HENkaku settings, or restart the console.
+
+## Controls
+
+| | |
+|---|---|
+| Right stick | Turns and tilts the camera |
+| Double tap in the middle of the screen | Next view: the game's cameras, near, far |
+| Triangle + right stick, with the blade | Slashes, as the right stick does in the original game |
+
+## Settings
+
+`ux0:data/mgs2tps/config.txt` is written the first time the game starts. It needs a plugin that lets games write there, such as ioPlus; without one, the defaults are used.
+
+| Name | Values | Default |
+|---|---|---|
+| `view` | 0 the game's cameras, 1 near, 2 far; the last view chosen in the game is kept here | 2 |
+| `double_tap` | 1 a double tap changes the view | 1 |
+| `stick_speed` | 1 to 4 | 2 |
+| `invert_x`, `invert_y` | 1 inverts the right stick | 0 |
+| `height` | 0 follows his head, 1 smoothed | 1 |
+| `follow` | 1 comes back behind him, 0 only the right stick turns the camera | 1 |
+| `distance` | 0 the view's own (near 2400, far 3300), else in millimetres | 0 |
+| `blade_triangle` | 1 the right stick slashes only with Triangle held, 0 always | 1 |
+| `log` | 1 writes `ux0:data/mgs2tps/log.txt` | 1 |
+
+## Building
+
+With [VitaSDK](https://vitasdk.org/) installed:
+
+```
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+The plugin is `build/mgs2tps.suprx`.
+
+## How it works
+
+The game picks one of its cameras each frame and shows it. When that camera belongs to the level, the plugin lends it the third-person view for that frame, then puts it back as it was. Every other camera stays the game's, with its own transitions.
+
+## Credits
+
+- [MGSHDFix](https://github.com/ShizCalev/MGSHDFix) (MIT), for what it documents of the HD versions: cameras, game and player states.
+- [mgs2sos](https://github.com/oct0xor/mgs2sos) by oct0xor, the first third-person mod of the PC version.
+
+This project is not affiliated with Konami, Bluepoint Games, Armature Studio or Sony. It contains nothing of the game; you need your own copy.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
