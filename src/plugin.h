@@ -11,6 +11,7 @@ typedef struct {
     int double_tap; // a double tap in the middle of the screen: the next view
     int blade;      // 1 the right stick slashes only with Triangle held, 0 as in the game (it turns the camera too)
     int log;
+    int swell;      // 1 rises and falls with the sea, as the game's cameras do
 } SETTINGS;
 extern SETTINGS settings;
 void SettingsRead(void);

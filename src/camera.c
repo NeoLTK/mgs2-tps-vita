@@ -13,7 +13,8 @@
 
 #define TRACK_NEAR  2400.0f // from the point looked at
 #define TRACK_FAR   3300.0f
-#define TRACK_MIN   350.0f  // the closest a wall may bring the camera
+#define TRACK_MIN   350.0f  // the closest the camera comes; with a wall closer than that, it goes up instead
+#define TRACK_WALL  100.0f
 #define WALL_GAP    120.0f
 #define WALL_SIDE   110.0f  // walls are also looked for this far on each side of the camera
 #define LOOK_ABOVE  250.0f  // the point looked at, above the eyes
@@ -31,7 +32,7 @@
 #define BLEND_EYES  18      // out of the player's eyes, as the game's own
 #define BLEND_BACK  32      // to the stage's camera, when it was already due
 
-SETTINGS settings = { .view = 2, .height = 1, .speed = 2, .follow = 1, .double_tap = 1, .blade = 1, .log = 1 };
+SETTINGS settings = { .view = 2, .height = 1, .speed = 2, .follow = 1, .double_tap = 1, .blade = 1, .log = 1, .swell = 1 };
 
 static struct {
     int   on;          // the view is the one shown
@@ -39,10 +40,11 @@ static struct {
     int   from;        // the mode of the camera shown while it is off
     float yaw, pitch;  // where it looks, the tilt asked for by the player
     float track;
-    VEC   at;          // the point looked at
+    VEC   at, eye;     // the point looked at, where the camera is
     void* player;      // whose eyes last_eye are
     VEC   last_eye;
-    short aim, tilt;   // the tilt a first-person view would start with, the one really shown
+    float shown;       // the tilt of the view itself
+    short aim, tilt;   // the tilt a first-person view would start with, the one on the screen
     int   stick_blade; // the right stick is the blade's
     CAM*  lent;        // the camera of the stage lent this frame
     CAM   kept;        // ...as it was
@@ -63,15 +65,6 @@ static float Apart(float a) { return a - TURN * floorf((a + TURN / 2.0f) / TURN)
 static float Length(float x, float y, float z) { return sqrtf(x * x + y * y + z * z); }
 static float Mix(float from, float to, float s) { return from + (to - from) * s; }
 static short Angle(float a) { return (short)lrintf(Apart(a)); }
-
-// the direction the angles look in
-static void Direction(float yaw, float pitch, float* x, float* y, float* z)
-{
-    float c = cosf(RADIANS(pitch));
-    *x = c * sinf(RADIANS(yaw));
-    *y = -sinf(RADIANS(pitch));
-    *z = c * cosf(RADIANS(yaw));
-}
 
 // Brought close by walls, the camera would show little more than the wall over his head: it looks lower, from higher, and
 // wider. 0 at a distance, 1 right behind him.
@@ -96,9 +89,7 @@ static float Tight(void) { return Clamp((TIGHT_FROM - tps.track) / (TIGHT_FROM -
 #define FOLLOW_TURN_FLOOR 3.0f
 #define FOLLOW_RUN        1500.0f // units a second: drawn fully behind him from there
 #define FOLLOW_BEHIND     4000.0f
-#ifndef FOLLOW_TIGHT
 #define FOLLOW_TIGHT      1.0f     // faster by that much in a tight place
-#endif
 
 static struct {
     float turn;    // units a second
@@ -183,41 +174,187 @@ static float PitchOfAim(float a)
     return Clamp(p, PITCH_MIN, PITCH_MAX);
 }
 
-// ---- walls --------------------------------------------------------------------------------------------------------
-static float Tilt(void);
-
-// How far the camera may be from a point it looks at: in front of what the game's own cameras stop at. side: the line
-// looked along ends this far on the side of the camera.
-static float WallTrack(const VEC* at, float yaw, float track, float side)
+// Whether something stands on the line, and the way to it. It is most of what the view costs.
+static int Line(const VEC* from, const VEC* to, int what, VEC* way)
 {
     int (*check)(int, const VEC*, const VEC*, int, int, int) = (void*)(GT(F_LINE_CHECK) | 1);
     void (*hit)(VEC*) = (void*)(GT(F_LINE_HIT) | 1);
-    float x, y, z, best = track;
-    VEC   far, way;
 
-    Direction(yaw, Tilt(), &x, &y, &z);
-    far.x = at->x - x * track + side * cosf(RADIANS(yaw));
-    far.y = at->y - y * track;
-    far.z = at->z - z * track - side * sinf(RADIANS(yaw));
-    far.w = 1.0f;
-    if (check(VAR(int, V_LINE_GROUP), at, &far, LINE_WHAT, 4, 4)) {
-        hit(&way);
-        best = Length(way.x, way.y, way.z) - WALL_GAP;
+    if (!check(VAR(int, V_LINE_GROUP), from, to, what, 4, 4)) {
+        return 0;
     }
-    return Clamp(best, TRACK_MIN, track);
+    if (way) {
+        hit(way);
+    }
+    return 1;
 }
 
-// the line to the camera, and one of the two on its sides, in turn
-static float side_track[2];
+// ---- ceilings -----------------------------------------------------------------------------------------------------
+// The game does not draw a ceiling seen from above, where its own cameras are. The view keeps under the ceilings between
+// him and the camera: at rest it slides under a low one, tilted down by the player it comes closer instead.
+#define HEAD_ROOM   100.0f
+#define FLOOR_ROOM  60.0f
+#define LOOK_ROOM   80.0f   // the point looked at, under what is above his head
+#define LINTEL      250.0f  // a ceiling less than that above the point looked at is a door's: the lines to the camera see to it
+#define CEILING_FAR 4000.0f // not looked for higher
+#define SLIDE_MIN   60.0f
+#define CLOSE_MIN   320.0f
+#define TAU_AT_ONCE 0.030f
+#define TAU_LOWER   0.100f
+#define TAU_HIGHER  0.350f
+
+#define WALL_SOON   0.15f   // s: see Distance
+
+static struct {
+    float above[5]; // the ceiling over his eyes, at a third and two thirds of the way, over the camera, where it will be soon
+    float below;    // the floor under the camera
+    float top;      // what the camera keeps under
+    float look;     // how far above his eyes there is room to look
+    int   turn;
+} room;
+
+// where the camera is, without walls: this far behind and above the point looked at, on a slope first, then under the top
+static struct {
+    float out, up, far;
+    float slope, free;
+} reach;
+
+static float Tilt(void);
+
+// the height at which a line straight up, or down, stops
+static float Vertical(const VEC* from, float length)
+{
+    VEC to = *from, way;
+    to.y += length;
+    return Line(from, &to, LINE_ROOM, &way) ? from->y + way.y : to.y;
+}
+
+static void Ceiling(int i, int first)
+{
+    VEC   p = tps.last_eye;
+    float y, s = i < 4 ? (float)i / 3.0f : 1.0f, a = i < 4 ? 0.0f : RADIANS(follow.turn * WALL_SOON), dx, dz;
+
+    if (i > 0) {
+        // from half the camera's height: it may be over a part of the ceiling lower than the rest
+        dx = (tps.eye.x - tps.at.x) * s;
+        dz = (tps.eye.z - tps.at.z) * s;
+        p.x = tps.at.x + dx * cosf(a) + dz * sinf(a);
+        p.y = tps.eye.y > tps.at.y ? Mix(tps.at.y, tps.eye.y, s * 0.5f) : Mix(tps.at.y, tps.eye.y, s);
+        p.z = tps.at.z + dz * cosf(a) - dx * sinf(a);
+    }
+    p.w = 1.0f;
+    y = Vertical(&p, CEILING_FAR);
+    if (i == 0 || y >= tps.at.y + LINTEL) {
+        room.above[i] = y;
+    } else if (first) {
+        room.above[i] = p.y + CEILING_FAR;
+    }
+}
+
+// One is looked for every other frame, see Distance for the frames between. swell: how high the sea may lift the camera
+static void Ceilings(float swell, int first)
+{
+    static const signed char turns[8] = { 3, 4, 0, 3, 4, 1, 2, -1 }; // -1: the floor
+    float low;
+    VEC   p;
+    int   i, turn;
+
+    room.turn = (room.turn + 1) & 15;
+    turn = room.turn & 1 ? turns[room.turn >> 1] : 5;
+    for (i = 0; i < 5; i++) {
+        if (first || i == turn) {
+            Ceiling(i, first);
+        }
+    }
+    if (first || turn < 0) {
+        p = tps.eye;
+        p.w = 1.0f;
+        room.below = Vertical(&p, -CEILING_FAR);
+    }
+    low = room.above[0] >= tps.at.y + LINTEL ? room.above[0] : room.above[3];
+    for (i = 1; i < 5; i++) {
+        low = room.above[i] < low ? room.above[i] : low;
+    }
+    low -= HEAD_ROOM + swell;
+    room.top = first ? low : Mix(room.top, low, 1.0f - expf(-DT / (tps.eye.y > room.above[3] - FLOOR_ROOM ? TAU_AT_ONCE : low < room.top ? TAU_LOWER : TAU_HIGHER)));
+}
+
+// the point looked at, above his eyes: lower in a tight place, and under what is over his head
+static float LookAbove(int first)
+{
+    float above = LOOK_ABOVE * (1.0f - TIGHT_LOWER * (first ? 0.0f : Tight())), most;
+
+    if (first) {
+        Ceiling(0, 1);
+    }
+    most = Clamp(room.above[0] - LOOK_ROOM - tps.last_eye.y, 0.0f, LOOK_ABOVE);
+    room.look = first ? most : Mix(room.look, most, 1.0f - expf(-DT / TAU_LOWER));
+    return above < room.look ? above : room.look;
+}
+
+static void Reach(float distance)
+{
+    float p = RADIANS(Tilt()), knee;
+
+    reach.out = distance * cosf(p);
+    reach.up = distance * sinf(p);
+    reach.slope = tanf(p);
+    reach.free = room.top - tps.at.y > SLIDE_MIN ? room.top - tps.at.y : SLIDE_MIN;
+    if (reach.up > reach.free) {
+        knee = reach.out * reach.free / reach.up;
+        knee = knee > CLOSE_MIN ? knee : reach.out < CLOSE_MIN ? reach.out : CLOSE_MIN;
+        reach.out = Mix(reach.out, knee, Clamp((tps.pitch - PITCH_REST) / (1.5f * PITCH_REST), 0.0f, 1.0f));
+        reach.up = reach.free;
+    }
+    reach.far = Length(reach.out, reach.up, 0.0f);
+}
+
+// the camera at the distance it is allowed
+static void Place(void)
+{
+    float out = tps.track * reach.out / reach.far, up = out * reach.slope, over;
+
+    if (tps.track < TRACK_MIN) { // not when he looks up from under it: it would have to jump over
+        over = sqrtf(TRACK_MIN * TRACK_MIN - out * out) * Clamp(1.0f + Tilt() / PITCH_REST, 0.0f, 1.0f);
+        up = up > over ? up : over;
+    }
+    up = up < reach.free ? up : reach.free;
+    tps.eye.x = tps.at.x - out * sinf(RADIANS(tps.yaw));
+    tps.eye.y = tps.at.y + up;
+    tps.eye.z = tps.at.z - out * cosf(RADIANS(tps.yaw));
+    tps.shown = atan2f(up, out) * (TURN / 6.28318531f);
+}
+
+// ---- walls --------------------------------------------------------------------------------------------------------
+// How far the camera may be from a point it looks at: in front of what the game's own cameras stop at. side: the line
+// looked along ends this far on the side of the camera.
+static float WallTrack(const VEC* at, float yaw, float side)
+{
+    float s = sinf(RADIANS(yaw)), c = cosf(RADIANS(yaw)), best = reach.far;
+    VEC   far, way;
+
+    far.x = at->x - s * reach.out + side * c;
+    far.y = at->y + reach.up;
+    far.z = at->z - c * reach.out - side * s;
+    far.w = 1.0f;
+    if (Line(at, &far, LINE_WHAT, &way)) {
+        best = Length(way.x, way.y, way.z) - WALL_GAP;
+    }
+    return Clamp(best, TRACK_WALL < reach.far ? TRACK_WALL : reach.far, reach.far);
+}
+
+static float side_track[2], soon_track; // on the two sides of the line to the camera, and where that will be soon
 static int   side_turn;
 
-static float WallNow(float distance, int both)
+// the line to the camera, and one of the two on its sides, in turn
+
+static float WallNow(int both)
 {
-    float now = WallTrack(&tps.at, tps.yaw, distance, 0.0f);
+    float now = WallTrack(&tps.at, tps.yaw, 0.0f);
     int   i;
     for (i = 0; i < 2; i++) {
         if (both || i == side_turn) {
-            side_track[i] = WallTrack(&tps.at, tps.yaw, distance, i ? WALL_SIDE : -WALL_SIDE);
+            side_track[i] = WallTrack(&tps.at, tps.yaw, i ? WALL_SIDE : -WALL_SIDE);
         }
         now = side_track[i] < now ? side_track[i] : now;
     }
@@ -228,35 +365,94 @@ static float WallNow(float distance, int both)
 // The camera's distance this frame. It comes closer ahead of the walls, by where he and the view will be a little later,
 // so that turning a corner does not make it jump; what still stands between them brings it in within a few
 // frames (the game's walls are not drawn from behind); the way back is slower.
-#ifndef WALL_SOON
-#define WALL_SOON 0.15f // s
-#endif
 #define TAU_NOW   0.040f
+#define NOW_STEP  250.0f // at least that much nearer each frame...
+#define NOW_LATE  60.0f  // ...until it is no later than half of WALL_GAP
 #define TAU_SOON  0.090f
 #define TAU_BACK  0.160f
 
-static void Distance(float distance)
+static void Distance(void)
 {
-    int (*check)(int, const VEC*, const VEC*, int, int, int) = (void*)(GT(F_LINE_CHECK) | 1);
-    float now = WallNow(distance, 0), soon = now, goal, tau;
+    float now = WallNow(0), goal, past, least;
     VEC   at = tps.at;
 
-    at.x += follow.vel[0] * WALL_SOON;
-    at.z += follow.vel[2] * WALL_SOON;
-    at.w = 1.0f;
-    if (!check(VAR(int, V_LINE_GROUP), &tps.at, &at, LINE_WHAT, 4, 4)) {
-        soon = WallTrack(&at, tps.yaw + follow.turn * WALL_SOON, distance, 0.0f);
+    if (!(room.turn & 1)) {
+        at.x += follow.vel[0] * WALL_SOON;
+        at.z += follow.vel[2] * WALL_SOON;
+        at.w = 1.0f;
+        soon_track = Line(&tps.at, &at, LINE_ROOM, NULL) ? reach.far : WallTrack(&at, tps.yaw + follow.turn * WALL_SOON, 0.0f);
     }
-    goal = soon < now ? soon : now;
-    tau = tps.track > now ? TAU_NOW : tps.track > goal ? TAU_SOON : TAU_BACK;
-    tps.track = Mix(tps.track, tps.track > now ? now : goal, 1.0f - expf(-DT / tau));
+    goal = soon_track < now ? soon_track : now;
+    past = tps.track - now;
+    if (past > 0.0f) {
+        least = past - NOW_STEP > NOW_LATE ? past - NOW_STEP : NOW_LATE;
+        past *= expf(-DT / TAU_NOW);
+        tps.track = now + (past < least ? past : least);
+    } else {
+        tps.track = Mix(tps.track, goal, 1.0f - expf(-DT / (tps.track > goal ? TAU_SOON : TAU_BACK)));
+    }
 }
 
-// the tilt shown: the player's, and what a tight place adds to it, less and less as he tilts it down himself
+// the tilt asked for: the player's, and what a tight place adds to it, less and less as he tilts it down himself
 static float Tilt(void) { return tps.pitch + TIGHT_TILT * Tight() * Clamp((PITCH_MAX - tps.pitch) / (PITCH_MAX - PITCH_REST), 0.0f, 1.0f); }
 
+// ---- the sea ------------------------------------------------------------------------------------------------------
+// On the tanker the game lifts and lowers its cameras with the swell, after everything else. They stand some 6 m away: from
+// close behind him the same would look much bigger, and would take the view through the ceilings. While the view is on, the
+// game's is kept still and the view has its own, in proportion to its distance.
+#define SWELL_FROM  6000.0f
+#define SWELL_SHORT 64.0f // the most the second, shorter wave lifts
+#define SWELL_NONE  0.11f // under a tenth, the game stops the waves
+
+static struct {
+    float game;  // the game's, kept while it is lent another
+    float share; // what the game gets of it: nothing while the view is on, and back to all of it after that
+    int   lent;
+} swell = { .share = 1.0f };
+
+static float SwellMost(void)
+{
+    float h = VAR(float, V_SWELL), k = tps.track / SWELL_FROM;
+    return settings.swell && h > SWELL_NONE ? (h + (h < SWELL_SHORT ? h : SWELL_SHORT)) * (k < 1.0f ? k : 1.0f) : 0.0f;
+}
+
+// how high the camera is lifted this frame, between the floor and the ceiling
+static float Swell(void)
+{
+    float h = VAR(float, V_SWELL), most = SwellMost(), lift, up, down;
+
+    if (most <= 0.0f) {
+        return 0.0f;
+    }
+    lift = h * sinf(VAR(float, V_SWELL_AT)) + (h < SWELL_SHORT ? h : SWELL_SHORT) * sinf(VAR(float, V_SWELL_AT + 8));
+    lift *= most / (h + (h < SWELL_SHORT ? h : SWELL_SHORT));
+    up = room.above[3] - HEAD_ROOM - tps.eye.y;
+    down = room.below + FLOOR_ROOM - tps.eye.y;
+    return Clamp(lift, down < 0.0f ? down : 0.0f, up > 0.0f ? up : 0.0f);
+}
+
+static void SwellLend(void)
+{
+    float h = VAR(float, V_SWELL);
+    if (swell.share < 1.0f && h > SWELL_NONE) {
+        swell.game = h;
+        swell.lent = 1;
+        h *= swell.share;
+        VAR(float, V_SWELL) = h > SWELL_NONE ? h : SWELL_NONE;
+    }
+}
+
+static void SwellBack(void)
+{
+    if (swell.lent) {
+        VAR(float, V_SWELL) = swell.game;
+        swell.lent = 0;
+    }
+}
+
 // ---- blends ------------------------------------------------------------------------------------------------------
-// From what was shown when the view came to the live view, eased in and out, reached exactly on the last frame.
+// From what was shown when the view came to the live view, eased in and out, reached exactly on the last frame. Gives how
+// much of the live view there is.
 static void BlendStart(const CHAN* c, int frames)
 {
     const char* framing = VAR(const char*, V_FRAMING);
@@ -267,12 +463,12 @@ static void BlendStart(const CHAN* c, int frames)
     memcpy(blend.framing, framing ? (const float*)(framing + 8) : framing_default, sizeof(blend.framing));
 }
 
-static void BlendStep(CAM* v)
+static float BlendStep(CAM* v)
 {
     float s = (float)(blend.frames - blend.left + 1) / (float)blend.frames;
     int   i;
     if (blend.left <= 0) {
-        return;
+        return 1.0f;
     }
     blend.left--;
     s = s * s * (3.0f - 2.0f * s);
@@ -284,6 +480,7 @@ static void BlendStep(CAM* v)
     for (i = 0; i < 4; i++) {
         v->framing[i] = Mix(blend.framing[i], v->framing[i], s);
     }
+    return s;
 }
 
 // ---- the game's side ----------------------------------------------------------------------------------------------
@@ -355,7 +552,7 @@ static void Enter(CHAN* c, const char* work, const VEC* look, float distance, in
 {
     const SVEC* seen = &VAR(SVEC, V_INHERITED);
     const char* how = "behind him";
-    float       x;
+    float       before = tps.track;
 
     if (tps.from == CAM_AREA || tps.from == CAM_DEFAULT) {
         tps.known = 0; // the player had chosen the game's cameras
@@ -378,8 +575,19 @@ static void Enter(CHAN* c, const char* work, const VEC* look, float distance, in
         BlendStart(c, tps.from == CAM_SUBJECT ? BLEND_EYES : BLEND_VIEW);
     }
     FollowStart(look);
-    x = WallNow(distance, 1);
-    tps.track = tps.known && tps.track < x ? tps.track : x;
+    // the ceilings are looked for along the way the walls leave it
+    tps.track = distance;
+    room.top = look->y + CEILING_FAR;
+    Reach(distance);
+    tps.track = WallNow(1);
+    Place();
+    Ceilings(SwellMost(), 1);
+    Reach(distance);
+    tps.track = WallNow(1);
+    if (tps.known && before < tps.track) {
+        tps.track = before;
+    }
+    soon_track = tps.track;
     tps.on = tps.known = 1;
     Log("view on: %s, after a camera of mode %d%s\n", how, tps.from, cut ? " (cut)" : "");
 }
@@ -433,13 +641,14 @@ void TpsBefore(void* cameras)
     CHAN* c = &((CAMERAS*)cameras)->chan[0];
     char* work = VAR(char*, V_PLAYER);
     float speed = settings.speed <= 1 ? 0.6f : settings.speed == 3 ? 1.5f : settings.speed >= 4 ? 2.0f : 1.0f;
-    float distance, walked = 0.0f, x, y, z;
+    float distance, lift, walked = 0.0f, x, z;
     int   sx, sy, held, cut, jumped = 1;
     VEC   look = { 0 };
     CAM * due, *v;
 
     tps.lent = NULL;
     if ((VAR(unsigned, V_PAUSE) & ~PAUSE_STEP) || (c->flag & CHAN_STOPPED) || !VAR(int, V_CHAN_DRAWN)) {
+        SwellLend();
         return; // the picture stays as it is
     }
     if (settings.double_tap && DoubleTap()) {
@@ -469,6 +678,8 @@ void TpsBefore(void* cameras)
         }
         tps.from = due ? due->mode : -1;
         VAR(int, V_INHERIT_ROT) = tps.known && tps.from == CAM_SUBJECT; // his eyes, entered from the view
+        swell.share = swell.share + 1.0f / BLEND_BACK < 1.0f ? swell.share + 1.0f / BLEND_BACK : 1.0f;
+        SwellLend();
         return;
     }
 
@@ -478,7 +689,7 @@ void TpsBefore(void* cameras)
         tps.from = -1;
     }
     distance = settings.distance > 0 ? (float)settings.distance : settings.view == 1 ? TRACK_NEAR : TRACK_FAR;
-    look.y = Height(look.y, !tps.on) + LOOK_ABOVE * (1.0f - TIGHT_LOWER * (tps.on ? Tight() : 0.0f));
+    look.y = Height(look.y, !tps.on) + LookAbove(!tps.on);
     if (!tps.on) {
         Enter(c, work, &look, distance, cut);
     }
@@ -489,20 +700,20 @@ void TpsBefore(void* cameras)
     tps.pitch = Clamp(tps.pitch + (float)sy * speed / 16.0f, PITCH_MIN, PITCH_MAX);
     Follow(&look, (float)AT(SVEC, work, W_ROT).vy, walked, (float)-sx * speed * 10.0f, held);
 
-    Distance(distance);
+    Ceilings(SwellMost(), 0);
+    Reach(distance);
+    Distance();
+    Place();
     FollowAxis();
 
     // the stage's camera is lent the view for this frame
     v = tps.lent = due;
     tps.kept = *due;
-    Direction(tps.yaw, Tilt(), &x, &y, &z);
     v->at = tps.at;
-    v->eye.x = tps.at.x - x * tps.track;
-    v->eye.y = tps.at.y - y * tps.track;
-    v->eye.z = tps.at.z - z * tps.track;
+    v->eye = tps.eye;
     v->at.w = v->eye.w = 0.0f;
     v->zoom = ZOOM - TIGHT_WIDER * Tight();
-    v->rot.vx = Angle(Tilt());
+    v->rot.vx = Angle(tps.shown);
     v->rot.vy = Angle(tps.yaw);
     v->rot.vz = 0;
     v->track = (int)tps.track;
@@ -510,7 +721,12 @@ void TpsBefore(void* cameras)
     v->id = 0; // no entry in the framing table: the default, wide one
     v->frame = (void*)GD(V_FRAME_DEFAULT);
     memcpy(v->framing, framing_default, sizeof(v->framing));
-    BlendStep(v);
+    lift = Swell();
+    lift *= BlendStep(v);
+    v->at.y += lift;
+    v->eye.y += lift;
+    swell.share = 0.0f;
+    SwellLend();
     Unframe(c, v);
     tps.framed = v;
     if (!(c->flag & CHAN_CUT)) {
@@ -524,6 +740,7 @@ void TpsAfter(void* cameras)
     CHAN* c = &((CAMERAS*)cameras)->chan[0];
     CAM*  v = tps.lent;
 
+    SwellBack();
     if (!v) {
         return;
     }

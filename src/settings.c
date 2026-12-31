@@ -21,6 +21,7 @@ static const struct {
     { "height", &settings.height, 0, 1, "0: the view follows his head, 1: smoothed" },
     { "follow", &settings.follow, 0, 1, "1: the view comes back behind him as he moves, 0: only the right stick turns it" },
     { "distance", &settings.distance, 0, 8000, "0: the view's own (near 2400, far 3300), else in millimetres" },
+    { "swell", &settings.swell, 0, 1, "1: on the tanker, the view rises and falls with the sea, as the game's cameras do" },
     { "blade_triangle", &settings.blade, 0, 1, "1: with the blade, the right stick slashes while Triangle is held, and turns the view otherwise" },
     { "log", &settings.log, 0, 1, "1: writes " FOLDER "/log.txt" },
 };

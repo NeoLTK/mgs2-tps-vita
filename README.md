@@ -2,18 +2,22 @@
 
 A third-person camera for **Metal Gear Solid 2** in the *Metal Gear Solid HD Collection* on PS Vita. It is a taiHEN plugin; the game's files are not modified.
 
+**Experimental:** played so far in the Tanker chapter only. The Plant chapter, the VR Missions and the Snake Tales are untested.
+
 - The camera stays behind Snake or Raiden, follows his path and comes back behind him as he moves.
 - The right stick turns and tilts it. The left stick moves him relative to it.
-- It stays in front of the walls and keeps him in the picture in narrow places.
+- It stays in front of the walls and under the ceilings, and keeps him in the picture in narrow places.
 - First person, the views around corners and the cutscenes are the game's own. First person starts where the camera looks, and the camera comes back where the player looked.
 
 ## Supported version
 
 `PCSE00020`, version 1.00 (US). On any other version the plugin does nothing.
 
+The game itself runs some areas, such as the Tanker's outside decks, at 30 frames a second; the plugin does not change that.
+
 ## Installation
 
-1. Copy `mgs2tps.suprx` to `ur0:tai/`.
+1. Copy `mgs2tps.suprx`, from the [releases](https://github.com/NeoLTK/mgs2-tps-vita/releases), to `ur0:tai/`.
 2. Add these two lines to `ur0:tai/config.txt`:
 
    ```
@@ -44,8 +48,11 @@ A third-person camera for **Metal Gear Solid 2** in the *Metal Gear Solid HD Col
 | `height` | 0 follows his head, 1 smoothed | 1 |
 | `follow` | 1 comes back behind him, 0 only the right stick turns the camera | 1 |
 | `distance` | 0 the view's own (near 2400, far 3300), else in millimetres | 0 |
+| `swell` | 1 on the Tanker, the view rises and falls with the sea, as the game's cameras do; 0 it does not | 1 |
 | `blade_triangle` | 1 the right stick slashes only with Triangle held, 0 always | 1 |
 | `log` | 1 writes `ux0:data/mgs2tps/log.txt` | 1 |
+
+With `view` and `double_tap` both at 0, the plugin leaves the game alone.
 
 ## Building
 
@@ -71,4 +78,4 @@ This project is not affiliated with Konami, Bluepoint Games, Armature Studio or 
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The built plugin also contains functions of newlib's math library, see [LICENSE-newlib.txt](LICENSE-newlib.txt).

@@ -74,6 +74,11 @@ int module_start(SceSize size, const void* args)
     game_text = (unsigned)module.segments[0].vaddr;
     game_data = (unsigned)module.segments[1].vaddr;
     SettingsRead();
+    if (settings.view == 0 && !settings.double_tap) {
+        Log("mgs2tps: view = 0 and double_tap = 0, nothing done\n");
+        WriterStart();
+        return SCE_KERNEL_START_SUCCESS;
+    }
     for (i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
         if (sceClibMemcmp((const void*)GT(known[i].address), known[i].code, sizeof(known[i].code)) != 0) {
             Log("mgs2tps: not the version of the game it knows (%08x), nothing done\n", known[i].address);
@@ -84,7 +89,7 @@ int module_start(SceSize size, const void* args)
     cameras_hook = taiHookFunctionOffset(&cameras_ref, tai.modid, 0, F_CAMERAS_ACT - GAME_TEXT, 1, CamerasAct);
     stick_hook = taiHookFunctionOffset(&stick_ref, tai.modid, 0, F_USE_STICK_R - GAME_TEXT, 1, UseStickR);
     WriterStart();
-    Log("mgs2tps 0.2: game at %08x and %08x, hooks %08x %08x, view %d\n", game_text, game_data, (unsigned)cameras_hook,
+    Log("mgs2tps 0.1.0: game at %08x and %08x, hooks %08x %08x, view %d\n", game_text, game_data, (unsigned)cameras_hook,
         (unsigned)stick_hook, settings.view);
     return SCE_KERNEL_START_SUCCESS;
 }

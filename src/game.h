@@ -78,6 +78,7 @@ typedef struct {
 #define F_LINE_HIT      0x811394DCu // void (VEC*): from its start to where it hit
 #define F_BLEND_EASE    0x81537A62u // void (CHAN*, CAM*, CAM*): a quarter of the way each frame
 #define LINE_WHAT       0x4F        // what the game's own camera checks stop at
+#define LINE_ROOM       0x01        // walls, floors and ceilings only, for half the time
 
 // variables
 #define V_PLAYER        0x8281241Cu // the player's work
@@ -93,6 +94,8 @@ typedef struct {
 #define V_FRAME_DEFAULT 0x823BEA20u
 #define V_INHERIT_ROT   0x82247070u // the first-person view starts where the camera looks, and back
 #define V_INHERITED     0x81815274u // SVEC: where the player looked when he left it
+#define V_SWELL         0x82247080u // float: how high the sea lifts the cameras, 0 on land
+#define V_SWELL_AT      0x818152C0u // float: where its long wave is; 8 further, its short one
 
 #define PAUSE_STEP      0x20        // V_PAUSE: a debug bit the cameras do not mind
 #define STATE_SCENES    0xF8000000u // V_GAME_STATUS: demos of any kind, game over
