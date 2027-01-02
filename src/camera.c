@@ -25,7 +25,6 @@
 #define PITCH_MIN   ( -350.0f )
 #define PITCH_MAX   750.0f
 #define STICK_DEAD  26
-#define NOT_WRITTEN 0x7FFF  // V_INHERITED: no angle of the game's
 #define JUMP        3000.0f // farther in one frame: another place
 
 #define BLEND_VIEW  40      // frames: from a camera of the game's
@@ -33,7 +32,7 @@
 #define BLEND_BACK  32      // to the stage's camera, when it was already due
 
 SETTINGS settings = { .view = 2, .height = 1, .speed = 2, .follow = 1, .double_tap = 1, .blade = 1, .log = 1, .swell = 1,
-                      .fps60 = 1 };
+                      .fps60 = 1, .fps_min = 50 };
 
 static struct {
     int   on;          // the view is the one shown
@@ -46,6 +45,9 @@ static struct {
     VEC   last_eye;
     float shown;       // the tilt of the view itself
     short aim, tilt;   // the tilt a first-person view would start with, the one on the screen
+    SVEC  look;        // where his eyes looked last, in a first-person view
+    int   looked;      // ...since this view was left
+    int   gave;        // a first-person view may start from this one's direction
     int   stick_blade; // the right stick is the blade's
     CAM*  lent;        // the camera of the stage lent this frame
     CAM   kept;        // ...as it was
@@ -525,6 +527,13 @@ static int Applies(const CHAN* c, const CAM* due, const char* work)
            AT(void*, work, W_BODY) && !(VAR(unsigned, V_GAME_STATUS) & STATE_SCENES);
 }
 
+// A first-person view starts where this one looks, his body turned that way, when he is free to look: not in a special action,
+// which has put it in its place (see also IntoEyes).
+static int Free(const char* work)
+{
+    return !AT(void*, work, W_ACTION) && !(AT(unsigned, work, W_FORBID) & FORBID_WATCH);
+}
+
 // Another camera of the stage may be due while the view is on: nothing to blend, only what the next blend looks at.
 static void Hand(CHAN* c, CAM* due)
 {
@@ -551,18 +560,18 @@ static void Unframe(CHAN* c, const CAM* but)
 
 static void Enter(CHAN* c, const char* work, const VEC* look, float distance, int cut)
 {
-    const SVEC* seen = &VAR(SVEC, V_INHERITED);
     const char* how = "behind him";
     float       before = tps.track;
 
     if (tps.from == CAM_AREA || tps.from == CAM_DEFAULT) {
         tps.known = 0; // the player had chosen the game's cameras
     }
-    if (!cut && tps.from == CAM_SUBJECT && seen->vx != NOT_WRITTEN) {
+    if (!cut && tps.from == CAM_SUBJECT && tps.looked) {
         // where he looked: the tilt as the player had it, unless he looked higher or lower meanwhile
-        tps.yaw = Turned((float)seen->vy);
-        if (!tps.known || seen->vx - tps.aim > 8 || seen->vx - tps.aim < -8) {
-            tps.pitch = PitchOfAim((float)seen->vx);
+        float tilt = Apart((float)tps.look.vx);
+        tps.yaw = Turned((float)tps.look.vy);
+        if (!tps.known || tilt - tps.aim > 8.0f || tilt - tps.aim < -8.0f) {
+            tps.pitch = PitchOfAim(tilt);
         }
         how = "where he looked";
     } else if (tps.known && !cut) {
@@ -593,11 +602,15 @@ static void Enter(CHAN* c, const char* work, const VEC* look, float distance, in
     Log("view on: %s, after a camera of mode %d%s\n", how, tps.from, cut ? " (cut)" : "");
 }
 
-static void Leave(CHAN* c, CAM* due)
+static void Leave(CHAN* c, CAM* due, char* work)
 {
     tps.on = 0;
+    if (tps.gave && due && due->mode == CAM_SUBJECT && work && !AT(void*, work, W_ACTION)) {
+        // his body has been turned to where the view looked, and already an eighth of the way back
+        AT(SVEC, work, W_ROT).vy = AT(SVEC, work, W_TURN).vy = Angle(tps.yaw);
+    }
     tps.from = due ? due->mode : -1;
-    VAR(SVEC, V_INHERITED).vx = NOT_WRITTEN;
+    tps.looked = 0;
     c->cur.rot.vx = tps.tilt; // the game's blend starts from the view shown
     Unframe(c, NULL);
     if (due && due == c->due && !(c->flag & (CHAN_CHANGED | CHAN_CUT | CHAN_BLENDS))) {
@@ -675,10 +688,14 @@ void TpsBefore(void* cameras)
     due = Due(c);
     if (!Applies(c, due, work)) {
         if (tps.on) {
-            Leave(c, due);
+            Leave(c, due, work);
         }
         tps.from = due ? due->mode : -1;
-        VAR(int, V_INHERIT_ROT) = tps.known && tps.from == CAM_SUBJECT; // his eyes, entered from the view
+        VAR(int, V_INHERIT_ROT) = 0;
+        if (tps.from == CAM_SUBJECT && work && (VAR(unsigned, V_PL_STATUS) & PLAYER_WATCH)) {
+            tps.look = AT(SVEC, work, W_LOOK);
+            tps.looked = 1;
+        }
         swell.share = swell.share + 1.0f / BLEND_BACK < 1.0f ? swell.share + 1.0f / BLEND_BACK : 1.0f;
         SwellLend();
         return;
@@ -760,5 +777,5 @@ void TpsAfter(void* cameras)
     tps.aim = Angle(AimOfPitch(tps.pitch));
     c->cur.rot.vx = tps.aim;
     c->cur.rot.vy = Angle(tps.yaw);
-    VAR(int, V_INHERIT_ROT) = 1;
+    VAR(int, V_INHERIT_ROT) = tps.gave = Free(tps.player);
 }

@@ -74,9 +74,12 @@ typedef struct {
 // functions
 #define F_CAMERAS_ACT   0x8153AEDCu // void (CAMERAS*)
 #define F_USE_STICK_R   0x814702C8u // int (work): the right stick is used (the blade)
+#define F_INTO_EYES     0x81473B54u // void (work): the first-person view of a special action, his body already in its place
 #define F_LINE_CHECK    0x81138BCEu // int (group, VEC* from, VEC* to, what, 4, 4)
 #define F_LINE_HIT      0x811394DCu // void (VEC*): from its start to where it hit
 #define F_BLEND_EASE    0x81537A62u // void (CHAN*, CAM*, CAM*): a quarter of the way each frame
+#define F_RATE_CHOICE   0x815A31DAu // void (void): 60 or 30 pictures a second, chosen after each one
+#define F_AREA_NAME     0x815367BEu // const char* (void): "w01e", "d00t", "n_title"...
 #define LINE_WHAT       0x4F        // what the game's own camera checks stop at
 #define LINE_ROOM       0x01        // walls, floors and ceilings only, for half the time
 
@@ -92,27 +95,35 @@ typedef struct {
 #define V_CHAN_DRAWN    0x8271A934u
 #define V_FRAMING       0x81827E64u // the framing in use: CAM.frame's
 #define V_FRAME_DEFAULT 0x823BEA20u
-#define V_INHERIT_ROT   0x82247070u // the first-person view starts where the camera looks, and back
-#define V_INHERITED     0x81815274u // SVEC: where the player looked when he left it
+#define V_INHERIT_ROT   0x82247070u // the first-person view starts where the camera looks, his body turned that way
 #define V_SWELL         0x82247080u // float: how high the sea lifts the cameras, 0 on land
 #define V_SWELL_AT      0x818152C0u // float: where its long wave is; 8 further, its short one
 
-#define V_RATE_AREA     0x818D9158u // char[12]: the area for which the next was worked out
-#define V_RATE_LISTED   0x818D9164u // char: the area is one that may run at 60 frames a second
-#define V_RATE_NOW      0x823C9E40u // char: it does, the game changes it with its load
+#define V_PICTURES      0x8217AFB4u // int: drawn since the start
+#define V_MAKE_THREAD   0x8180A774u // SceUID: "End Frame Thread", which makes the pictures ready
+#define V_DRAW_THREAD   0x81826158u // SceUID: "BPE Render Thread", which hands them to the graphics chip
+#define V_RATE_MAY      0x823C9E3Cu // 0 while the picture behind a menu or the Codec is frozen: 30
+#define V_RATE_NOW      0x823C9E40u // char: 1 every step is drawn, 0 one out of two
+#define V_RENDERER      0x81826110u // char*
+#define RENDERER_FAST   0x770       // int: a picture is shown for one refresh of the screen, and not two
 
 #define PAUSE_STEP      0x20        // V_PAUSE: a debug bit the cameras do not mind
 #define STATE_SCENES    0xF8000000u // V_GAME_STATUS: demos of any kind, game over
+#define STATE_OVER      0x80000000u // ...game over alone
 #define PLAYER_WATCH    0x00000001u // V_PL_STATUS, low half
 #define PLAYER_CAUTION  0x00000040u // back against a wall
 
 // the player's work
 #define W_POS    0x030 // VEC
 #define W_ROT    0x050 // SVEC
+#define W_TURN   0x058 // SVEC: what W_ROT turns to, by an eighth of the way each step
 #define W_BODY   0x1C0
 #define W_WEAPON 0x9B0
+#define W_ACTION 0xA58 // the routine of what he is busy with: a locker, a ladder, a lift...
+#define W_FORBID 0xA68 // what that forbids him
 #define W_PAD    0xACC
 #define W_EYE    0xAD0 // VEC, y from his head
+#define W_LOOK   0xAE0 // SVEC: where his eyes look, in first person
 
 #define PAD_HELD     0x02 // u16
 #define PAD_ANALOG   0x0A // u16, 2: the right stick is used
@@ -121,6 +132,7 @@ typedef struct {
 #define PAD_TRIANGLE 0x10
 
 #define WEAPON_BLADE 13
+#define FORBID_WATCH 0x2 // W_FORBID: looking with R
 
 #define AT(type, base, offset) (*(type*)((char*)(base) + (offset)))
 #define VAR(type, a) (*(type*)GD(a))
